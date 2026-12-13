@@ -299,7 +299,11 @@ Session identity follows one order:
    Claude Code's own record of that chat (`sessions/<pid>.json` in its config
    folder) is still there. Kiro CLI puts no pid in the shell, so its id stands
    on its own, as Codex's does. Other harnesses name no chat there.
-4. The nearest live PID ancestry entry.
+4. The nearest live PID ancestry entry. A chat writes these when it starts; on
+   Cursor and Copilot the hook before each of the agent's shell commands also
+   writes them for that command's chat unless they already name it, so two chats
+   in one window each act on their own work while one of them runs commands at a
+   time.
 5. No session identity.
 
 Every id found this way, and every hook payload's session id, passes through one
@@ -358,7 +362,9 @@ creation times, and parent PIDs identify the owning session within the same
 2-second / 64-ancestor limit as Linux and macOS. Reused PID generations and unverified ancestry do not
 select a session.
 Shared-process harnesses still cannot distinguish chats that use one process,
-including Kiro IDE multi-chat. In multi-session opencode the shell commands carry
+including Kiro IDE multi-chat. Cursor and Copilot tell them apart as item 4
+says; while two chats' agents run commands at the same time, a command can still
+read as the other chat. In multi-session opencode the shell commands carry
 their chat (item 2), and so do a file write's audit row and sensors and the to-do
 list sync. Children of payload-bearing hooks follow
 the payload session; tools without that parent still fall back to the shared
@@ -626,7 +632,11 @@ and one git tracks moves when you say yes to committing the update
   point outside it, as `../billing` does), absolute, or `"."` for the workspace
   folder itself. With no `path` the repo is the workspace's child folder of the
   same name. A checkout already at `path` is used as it is; an empty or missing
-  folder there is cloned from `url`. A repo's folder may sit inside the
+  folder there is cloned from `url`. AI-DLC does not clone a repo from
+  repos.json into a folder whose name starts with a dot (such as `.claude` in
+  the workspace or `.config` in your home), since that is where tools keep
+  their own settings; your own `aidlc/repos.local.json` can put your copy
+  there. A repo's folder may sit inside the
   workspace (`"src/billing"`), also when the workspace is a repo of its own that
   records that folder as a gitlink; each file then counts once, under its own
   repo. When the workspace folder holds files of its own that the work changes
@@ -760,6 +770,7 @@ repo. Two kinds of file are deliberately **gitignored** instead:
 | `aidlc/active-space`, `…/intents/active-intent` | Cursors — "where am I right now." Committing them would turn per-user navigation into shared repository state and have teammates fight over intent creates and cursor switches. |
 | `.../intents/<id>/runtime-graph.json`, `.aidlc-*`, `aidlc/.aidlc-engine/sessions/`, `aidlc/.aidlc-active-space-*.tmp` | Derived, machine-local runtime state, including per-session bindings and PID ancestry entries. |
 | `aidlc/.aidlc-engine/request-text/` | A request the agent wrote to a file for the engine to read. Removed once the command goes ahead; one left there when it did not is your words, not shared work. |
+| `aidlc/.aidlc-engine/approved-check-commands` | Which check commands you said yes to in this copy of the project. A check command runs on the computer of whoever builds, so your yes counts for this copy only: in a teammate's copy, or yours on another computer, AI-DLC shows the command and asks once before running it there. The file keeps a fingerprint of each command, not its text; if it is deleted, AI-DLC may ask you once more. |
 | `aidlc/repos.local.json` | Where *your* clones of the workspace's repos live, when your disk differs from the team's layout in `repos.json` (see [Declaring the repo set](#declaring-the-repo-set-optional-manifest)). It is yours alone. |
 | `.aidlc/worktree-meta.json`, `.aidlc/base-source-listing.tsv` | The metadata AI-DLC writes inside a Unit's own checkout while it is built side by side. It is this machine's, so a worker's `git add -A` leaves it out; a Unit's landing never carries it to your branch either. |
 | `…/knowledge/documentkb/.journal/` | One directory per in-flight document transaction. Transient and per-clone; a committed journal would be a merge conflict on every concurrent `sync`. |

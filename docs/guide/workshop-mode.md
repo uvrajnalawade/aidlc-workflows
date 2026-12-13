@@ -70,7 +70,8 @@ for a person or a team to take; when that is asked for later, the Units not star
 started stays with this session. Team approvals come after every stage (`per-stage`)
 unless the lead asks for one approval at the end of each Unit
 (`set-unit-gate-rhythm unit-end`) before the first team approval question;
-the first team step offers it. On the claim flow, while nobody has
+the first team step offers it. That change is made only when the lead asks for it; the agent cannot
+make it on its own, and a run with nobody there never does, because it means fewer approvals. On the claim flow, while nobody has
 taken a Unit, that step also says once that this session builds the Units
 here, starting with the first DAG Unit (the walking skeleton, when the scope
 runs one). With a shared remote, the step that would start a Unit here asks
@@ -170,7 +171,11 @@ question is not put again; ask again when it can be reached. A Unit you add to
 the plan after sharing it is not in the shared plan until you share again, so
 the question comes back once, naming it. Until
 you answer it, the board asks whether whoever builds a Unit approves it after every
-stage, as it does by default, or once at the end of each Unit.
+stage, as it does by default, or once at the end of each Unit. Whoever takes a
+Unit needs AI-DLC 2.12 or newer on their computer. On an older one, asking which
+Units they can take is answered once with the question whether to update AI-DLC
+now and carry on; AI-DLC itself asks them to update only once your records under
+`aidlc/` are on main (commit and push them, as `aidlc doctor` says).
 
 Claims open by dependency batch. "Delivery planning is complete" does not mean
 every Unit is claimable; a Unit remains blocked until every `depends_on` row is
@@ -714,6 +719,8 @@ another, ask about one) act on it at once, and words that ask what is left get
 the Units it can start. At the lead's
 project, the learnings question's first choice
 reads **Yes, for this project, and offered to whoever takes a Unit**.
+Taking a Unit needs AI-DLC 2.12 or newer on your computer; with an older one,
+AI-DLC asks once whether to update it now and carry on.
 
 - **A clone of the lead's own workspace**: the lead's work is here too, and its
   Units are offered to take. **Carry on <work> here, as the lead** is offered
@@ -765,7 +772,13 @@ the lead changed it, and the take says so ("from what the lead approved, with
 the requirements as the lead changed them since"): its stage gets no approval
 time in `approved-inputs.md`, and at that share the lead hears that anyone
 already building keeps the version they have until the lead redoes that stage,
-which then sends it to them. A build keeps the record its take wrote. The build records the lead's repos, cloned here or not
+which then sends it to them. The take also says who last changed the plan and
+when, by the name git gives that change (`ana last changed the plan on 9 Dec.`,
+where ana is the lead), and names any check the plan has off that you normally
+have on, such as plan approval, and that you can turn it back on
+(`/aidlc --plan-approval on`, or say so in the chat). A check that a strict
+Guard Policy in your team's rules keeps on is not named: it stays on. A check you
+turned off yourself for your next work is not named either. A build keeps the record its take wrote. The build records the lead's repos, cloned here or not
 yet. The lead's Inception shows as done there and does not run again, and its
 approvals stay the lead's. Your team approves its Unit the way the lead's
 work does: after every stage, or once at its end.
@@ -809,7 +822,7 @@ work does: after every stage, or once at its end.
 - A repo the lead's work records that your workspace has no checkout of is
   said once, with where to clone it or how to give its path in
   `aidlc/repos.local.json`. When `repos.json` has its address, the build's first step
-  asks instead, once: "billing is not at ../billing yet, where repos.json puts
+  asks instead, once: "billing is not at /home/you/src/billing yet, where repos.json puts
   it. Do you want me to clone it there?" On your yes it is cloned there with your own git, and its
   files are nobody's change at the Unit's gates. While your own
   `repos.local.json` cannot be read, the take says what is wrong with it and
@@ -932,9 +945,11 @@ hook or your host refuses the record, the code stays pushed, the branch stays
 where the code's push left it, the line says so once in their words, and the
 record is yours to check in. The lead's merge check reads only the Unit's code.
 Pull and merge requests from branches made after AI-DLC's `.gitattributes` is
-on your default branch show that record folded and the code open (on GitHub,
-and on GitLab 16.11 or newer); a line of yours below AI-DLC's part in that file
-wins.
+on your default branch show the documents in AI-DLC's notes on the work folded
+and leave open, with the code, the work's audit trail, its entry in the list of
+work and where it stands (on GitHub, and on GitLab 16.11 or newer), so a
+reviewer reads what was approved and decided; a line of yours below AI-DLC's
+part in that file wins.
 
 Get it merged in each repo your usual way (a pull request, where your host has
 them): a merge commit, a squash or a rebase. The push also sends the result
@@ -1187,10 +1202,11 @@ An approved change is written into the lead's record, and the stages there
 that used it stay current, so nothing at the lead's project is asked again. Every team
 whose Unit's stages read it gets the new version on its claim (a Unit's build
 fetches its claim from the lead's project once per chat, and when it takes or pushes) and
-hears it once, on every Guard Policy; a team that pushed already hears it as a
+hears it once, on every Guard Policy, with who made the change; a team that pushed already hears it as a
 fact, and the others hear the offer to redo a stage that used it:
-"Something Functional Design used changed after it finished. I'm carrying on
-with it as it is. Do you want me to redo Functional Design with the change?"
+"ana changed the requirements after Functional Design used them. I'm keeping
+Functional Design as it is and carrying on. Do you want me to redo it with the
+new requirements?"
 A team that edited its own copy and never sent that edit to the lead keeps its copy as
 it left it: the new version is put beside it (`<file>.from-lead.md`), said once,
 and when its result comes to the lead's project the lead hears once that the team's copy has its
@@ -1252,7 +1268,11 @@ as the result arrives ("refunds came back from bea: ... Sign it off?"),
 and the Unit counts as done only once it is signed off and every repo it
 changed has merged; the board says "waiting for your sign-off" meanwhile. The
 answer counts: after a **Not now** the question is not put again, and the board
-offers **Sign it off** once in each later chat. When solo work switches to
+offers **Sign it off** once in each later chat. When the team built the Unit
+with a setting your plan has otherwise (their own, for the work they took, or
+one they changed while building it), the question says so ("bea built it with
+sensors off, even though your plan has them on."); with the sign-off off, you
+hear it once in each chat until the Unit is merged. When solo work switches to
 teams because a teammate took a Unit, the one line the lead hears says they can
 ask for this; asked in their own words ("I want to sign off Bob's part myself"),
 AI-DLC switches it on, and the record keeps their words whole

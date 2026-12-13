@@ -138,7 +138,7 @@ import {
 } from "./aidlc-question-store.ts";
 import {
   latestMessage, listMessages, MESSAGE_TEXT_MAX_CHARS, messageBeforeJoining, noReplySince, personTurnStands, readMessage,
-  REQUEST_MAX_BYTES, requestMessageStep, standingPersonTurn, type StoredMessage, wholeMessageText,
+  REQUEST_MAX_BYTES, requestMessages, requestMessageStep, standingPersonTurn, type StoredMessage, wholeMessageText,
 } from "./aidlc-message-store.ts";
 import {
   aidlcEntryWords,
@@ -608,7 +608,7 @@ import {
   isolatedRunWithoutWork,
   type TerminalCommand,
 } from "./aidlc-lib.ts";
-import { canonicalPathKey, chatTookStep, hostNamesThisChat, leadHereByWord, leadsThroughMainCheckout, planMadeElsewhere, replyTurnsAfter } from "./aidlc-record-core.ts";
+import { canonicalPathKey, carriesAgentHostSign, chatTookStep, hostNamesThisChat, leadHereByWord, leadsThroughMainCheckout, planMadeElsewhere, replyTurnsAfter } from "./aidlc-record-core.ts";
 import { maskUserinfo } from "./aidlc-workspace-sync.ts";
 import { unrecordedFinishSince } from "./aidlc-subagent-inflight.ts";
 import { readRequestFileResult, REQUEST_FILE_USAGE, reviewRecoverySpentMessage, reviewVerdictStep } from "./aidlc-log.ts";
@@ -621,7 +621,9 @@ import {
   constructionCheckpointKind,
   type ConstructionCheckpointKind,
   type ConstructionEvidence,
+  skeletonUnitWalkedAlone,
   unitReceiptsRequired,
+  waveSettlesUnit,
 } from "./aidlc-construction-checkpoints.ts";
 import { broughtFileNames, broughtFilesNote, ownFilesToCommit, unheardBroughtFilesLine } from "./aidlc-brought-files.ts";
 import { newChatStep } from "./aidlc-new-chat.ts";
@@ -634,11 +636,13 @@ import {
   amendAskName,
   buildClaimNotes,
   reopenTurnedDownBuild,
-  turnedDownLine,
+  quotedWhole,
+  turnedDownFeedback,
   buildTurnedDownNow,
   buildCloneOffer,
   submoduleOverOwnCode,
   leadSignOffOn,
+  ownSettingsLine,
   signOffAskName,
   waitsForSignOffLine,
   switchSoloToTeams,
@@ -803,6 +807,7 @@ import {
   type ApprovedComposerPlan,
   approvedComposerPlan,
   beforePerUnitBlock,
+  composedPlanDepth,
   type Consume,
   type GraphStage,
   keptComposerPlans,
@@ -859,7 +864,6 @@ import {
   resolveHarnessPath,
   resolveHarnessRoot,
   runtimeHarnessName,
-  shellSingleQuote,
   workspaceSyncInvocation,
   typedHarnessName,
   workspaceEngineFile,
@@ -944,6 +948,9 @@ import { unitMemoryPath, unitStageMemoryPath } from "./aidlc-stage-diary.ts";
 import {
   bringStateUpToDate,
   classifyStateVersion,
+  newerSetUpLead,
+  newerSetUpOf,
+  newerSetUpWorkStep,
   newerStateRelease,
   newerStateStep,
   newerWorkInstall,
@@ -1013,6 +1020,8 @@ import {
 import {
   ceremoniesCreationGranted,
   checksAre,
+  checksNamed,
+  depthKeptAt,
   fenceMemoryLockRefusal,
   guardPolicyCreationGranted,
   guardPolicyNamed,
@@ -1377,13 +1386,14 @@ function switchBackOnFollowUps(directive: Directive): string[] {
       : []),
     ...(carried.some((line) => line.includes(SIGN_OFF_CLAUSE))
       ? [`When the person asks to sign off each taken Unit's result themselves, run \`${aidlcToolInvocation("unit")} lead-sign-off on ` +
-        `${unitWordsArg("lead-sign-off")}\` and tell them in plain words what it reports. ${UNIT_WORDS_NOTE}`]
+        "--message <id>` with the id of the message they asked in, and tell them in plain words what it reports."]
       : []),
-    // The approval offer said as a line carries its answers' commands, as the board's choices do.
+    // The approval offer said as a line carries its answers' commands, as the board's choices do. Once at the end is
+    // fewer approvals, so its command names the message the lead asked in.
     ...(carried.includes(TEAM_RHYTHM_OFFER)
       ? [`When the person asks for one approval at the end of each Unit, run \`${aidlcToolInvocation("state")} ` +
-        "set-unit-gate-rhythm unit-end` (`per-stage` when they ask to keep approvals after every stage); then tell them " +
-        "in plain words what it reports."]
+        "set-unit-gate-rhythm unit-end --message <id>` with the id of the message they asked in (`per-stage` when they " +
+        "ask to keep approvals after every stage); then tell them in plain words what it reports."]
       : []),
     ...(engineProjectDir && carried.some((line) => line.includes(SWITCH_WHEN_TOLD_CLAUSE)) ? switchWhenToldNote(engineProjectDir) : []),
   ];
@@ -2532,12 +2542,15 @@ function prepareEmission(directive: Directive): PreparedEmission {
   // The bytes the host's tool panel shows first are the person's words.
   transported = withPersonsWordsFirst(transported);
   // A question for the person goes out with its id on the record (aidlc-questions.ts).
-  // The AI-DLC update question has none: the record it is about is one this build cannot read.
+  // The AI-DLC update question has none: the record it is about is one this build cannot read, or
+  // the project's files are a newer release's. The delete question has one with no work selected
+  // too; askState stays null for it, so no open-question marker goes over another step.
   if (
-    transported.kind === "ask" && transported.question_id === undefined && askState !== null && engineProjectDir &&
+    transported.kind === "ask" && transported.question_id === undefined && engineProjectDir &&
+    (askState !== null || deleteAskOnSpaceRecord(engineProjectDir, transported)) &&
     transported.ask_type !== AI_DLC_UPDATE_ASK_TYPE
   ) {
-    const id = askQuestionId(engineProjectDir, transported, askState);
+    const id = askQuestionId(engineProjectDir, transported, askState ?? "");
     if (id !== null) transported.question_id = id;
   }
   const result = validateDirective(transported);
@@ -3231,7 +3244,7 @@ function withTurnDownForPlan(projectDir: string, routed: Directive, issued: Dire
   const down = state === null || unit === undefined ? null
     : build !== null ? turnedDownBuildWaits(projectDir, state) : takenBackToFixHere(projectDir, unit);
   if (unit === undefined || down === null) return routed;
-  const feedback = turnedDownLine(unit, down);
+  const feedback = turnedDownFeedback(unit, down);
   if (planStep && routed.kind === "run-stage") {
     routed.plan_approval = { ...routed.plan_approval!, feedback };
     return routed;
@@ -3722,16 +3735,29 @@ function askQuestionId(projectDir: string, ask: AskDirective, state: string): st
   }
 }
 
+// The delete question asked with no work selected at all (neither the step's
+// nor the project's default selection names any): its QUESTION_ASKED goes in
+// the space's own audit, the file the deletion's own row uses, so a message
+// sent before it is told from the person's reply (answersEngineAsk). Each
+// showing writes a row of its own: with no state its id is fresh every time.
+function deleteAskOnSpaceRecord(projectDir: string, step: { kind: string; ask_type?: string }): boolean {
+  return step.kind === "ask" && step.ask_type === "intent-delete" && recordDir(projectDir) === null;
+}
+
 // What the step asks, or shows again, goes on the record (aidlc-questions.ts):
 // an engine question's QUESTION_ASKED, or QUESTION_SHOWN in a chat that had not
 // seen it; the open gate, or a question the agent asked, shown again; and, for
 // the human-turn hook's stamp, the questions file of the stage handed out. The
-// code plan question is recorded where it is published. Record-only: never in
-// a probe, and a failure costs only the record.
+// code plan question is recorded where it is published. With no work selected,
+// only the delete question goes on the record (deleteAskOnSpaceRecord).
+// Record-only: never in a probe, and a failure costs only the record.
 function recordQuestionStep(prepared: PreparedEmission): void {
   const projectDir = prepared.projectDir ?? engineProjectDir;
-  if (!projectDir || isReadOnlyEngineProbe() || !existsSync(engineStateFilePath(projectDir))) return;
   const step = prepared.transported;
+  if (
+    !projectDir || isReadOnlyEngineProbe() ||
+    (!existsSync(engineStateFilePath(projectDir)) && !deleteAskOnSpaceRecord(projectDir, step))
+  ) return;
   const chat = engineSessionId ?? null;
   try {
     if (step.kind === "ask" && step.question_id !== undefined && step.ask_type !== PLAN_APPROVAL_ASK_TYPE) {
@@ -3807,10 +3833,10 @@ interface ToolRun {
   stderr: string;
 }
 
-function runTool(toolFile: string, args: string[]): ToolRun {
+function runTool(toolFile: string, args: string[], env: Record<string, string | undefined> = engineChildEnv()): ToolRun {
   const proc = Bun.spawnSync({
     cmd: toolCommand(toolFile, args),
-    env: engineChildEnv(),
+    env,
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -4286,6 +4312,9 @@ function routingSettings(carried: RoutingCarried): QuestionSettings {
 function fillStoredSettings(flags: ParsedFlags, question: StoredQuestion): boolean {
   // A routing question, or the plan proposal step's own question, keeps the
   // settings typed with the request; a plan offer carries them on its commands.
+  // A request typed straight to compose keeps only its depth; a bare answer
+  // takes the depth from requestDepth, which reads the root too and leaves a
+  // depth set in this chat since the request to creation.
   if (!question.settings) return true;
   const existing = flags.continue === true || flags.compose === true;
   const kept = parseNextFlags(existing ? question.settings.existingWork : question.settings.newWork);
@@ -4353,6 +4382,35 @@ function openQuestionSettings(projectDir: string, open: StoredQuestion): ParsedF
   const root = open.settings ? open : open.composedFrom ? readQuestion(projectDir, open.composedFrom) : null;
   const kept = root?.settings ? parseNextFlags(root.settings.newWork) : null;
   return kept && !kept.parseError ? kept : null;
+}
+
+// A request typed straight to compose has no plan question to keep what was
+// typed with it, so its own record keeps the depth.
+function typedDepthKept(flags: ParsedFlags): QuestionSettings | undefined {
+  return flags.depth === undefined ? undefined : { newWork: ["--depth", flags.depth], existingWork: [] };
+}
+
+// The depth the person typed with the request an approval names, as the
+// request's record keeps it: its question's settings or its root's
+// (openQuestionSettings), or a report-only or task-less composition's entry.
+// The later word wins: a depth set in this chat after the request was said
+// (depthKeptAt, against the createdAt of the request's root, where its words
+// were said) is left for creation, which applies it from the setter's record.
+// That record keeps whole seconds, so one kept in the request's own second
+// reads as the earlier word.
+function requestDepth(projectDir: string, request: string | undefined): string | undefined {
+  if (request === undefined) return undefined;
+  const asked = readQuestion(projectDir, request) ?? readComposeEntry(projectDir, request);
+  const typed = asked === null ? undefined : openQuestionSettings(projectDir, asked)?.depth;
+  if (asked === null || typed === undefined) return undefined;
+  let session: string | null = null;
+  try {
+    session = resolveInvokingSessionId(projectDir);
+  } catch {
+    session = null;
+  }
+  const said = (asked.composedFrom ? readQuestion(projectDir, asked.composedFrom) : null) ?? asked;
+  return Date.parse(depthKeptAt(projectDir, session, request) ?? "") > Date.parse(said.createdAt) ? undefined : typed;
 }
 
 /**
@@ -5997,7 +6055,8 @@ function teamCommandsNote(projectDir?: string): string {
     `When they sign a Unit's result off, run \`${unitTool} sign-off <unit> ${unitWordsArg("sign-off")}\`; when they ` +
     `answer a builder's proposed change, run \`${unitTool} amend <unit> --input <file> --answer <approve|reject> ` +
     `${unitWordsArg("amend")}\`. ` +
-    `When they ask for their sign-off on every taken Unit's result, run \`${unitTool} lead-sign-off on\` (\`off\` to stop); ` +
+    `When they ask for their sign-off on every taken Unit's result, run \`${unitTool} lead-sign-off on --message <id>\` ` +
+    "(`off --message <id>` to stop), with the id of the message they asked in; " +
     `when they ask to free a Unit, run \`${unitTool} release <unit>\`; when they ask to build a Unit ` +
     `left open here, run \`${unitTool} assign --here <unit> ${unitWordsArg("assign")}\`. ` +
     `${UNIT_WORDS_NOTE} Say the notice line each prints.${moved}` +
@@ -6314,8 +6373,8 @@ function constructionStaffingAsk(
   // words, so they are recorded with the pick and the offer is not put to them after it.
   return Object.assign(ask, {
     board_note: "When the person picks Several teams or people and asks in the same reply for one approval at the end " +
-      `of each Unit, run \`${state} set-unit-gate-rhythm unit-end\` after that choice's command, and tell them in plain ` +
-      "words what it reports.",
+      `of each Unit, run \`${state} set-unit-gate-rhythm unit-end --message <id>\` with the id of that reply after that ` +
+      "choice's command, and tell them in plain words what it reports.",
   });
 }
 
@@ -7670,6 +7729,17 @@ function newerStateVersion(stateContent: string | null): string | null {
   return verdict.kind === "future" ? verdict.version : null;
 }
 
+// The release that set up this project's AI-DLC files for the harness this
+// runs in, when it is newer than this build; null for any other project, and
+// when the project's folders cannot be listed, so the step is the usual one.
+function newerProjectSetUp(projectDir: string): string | null {
+  try {
+    return newerSetUpOf(projectDir, runtimeHarnessName(projectDir), undefined)?.version ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export const AI_DLC_UPDATE_ASK_TYPE = "ai-dlc-update";
 const UPDATE_ANSWERS = ["now", "later", "done"] as const;
 type UpdateAnswer = (typeof UPDATE_ANSWERS)[number];
@@ -7687,20 +7757,30 @@ function tellAndStop(line: string): PrintDirective {
 // were typed, kept under an id for the command after the update. Every other
 // install, and an unattended run, where nobody is there to answer, hears its
 // own one step. The question writes nothing into the record, which this build
-// cannot read: no question row, and the kept request lives in this machine's
+// may not be able to read: no question row, and the kept request lives in this machine's
 // own folder. After an update that left this build in place (`done`), the
-// person hears that once, never the question again.
-function newerWorkOffer(projectDir: string, version: string, carried: readonly string[], newWork = false): Directive {
+// person hears that once, never the question again. With `setUp`, `version` is
+// the release that set up the project's AI-DLC files (newerProjectSetUp), not a
+// State Version, and the lines speak of the project: there may be no plan yet.
+function newerWorkOffer(
+  projectDir: string,
+  version: string,
+  carried: readonly string[],
+  newWork = false,
+  setUp = false,
+): Directive {
   if (updateAnswer === "done") {
     // Nothing carried on, so the carry-on line is not said.
     activeKeptRequestLine = null;
-    return tellAndStop(
-      `AI-DLC is still ${AIDLC_VERSION} on this computer, so this plan, set up with ${newerStateRelease(version)}, ` +
-        `cannot carry on here until \`aidlc update\` brings that release to this computer.`,
-    );
+    return tellAndStop(setUp
+      ? `AI-DLC is still ${AIDLC_VERSION} on this computer, and this project was set up with a newer one, ${version}, ` +
+        `so I can't carry on here yet. Once \`aidlc update\` brings that release to this computer, ask me again and ` +
+        "I'll carry on."
+      : `AI-DLC is still ${AIDLC_VERSION} on this computer, so this plan, set up with ${newerStateRelease(version)}, ` +
+        `cannot carry on here until \`aidlc update\` brings that release to this computer.`);
   }
   if (newerWorkInstall(projectDir).kind !== "native" || process.env.AIDLC_UNATTENDED === "1") {
-    return tellAndStop(newerStateStep(projectDir, version, newWork));
+    return tellAndStop(setUp ? newerSetUpWorkStep(projectDir, version) : newerStateStep(projectDir, version, newWork));
   }
   let id: string | null = null;
   if (!isReadOnlyEngineProbe()) {
@@ -7720,7 +7800,7 @@ function newerWorkOffer(projectDir: string, version: string, carried: readonly s
     kind: "ask",
     ask_type: AI_DLC_UPDATE_ASK_TYPE,
     response_route: "command",
-    question: `${newerWorkLead(version, newWork)}, and this computer has ${AIDLC_VERSION}. ` +
+    question: `${setUp ? newerSetUpLead(version) : newerWorkLead(version, newWork)}, and this computer has ${AIDLC_VERSION}. ` +
       "Want me to update AI-DLC now and carry on?",
     choices: [
       {
@@ -7749,18 +7829,28 @@ function takeUpdateAnswer(args: readonly string[]): { answer: UpdateAnswer; rest
 }
 
 // What an answer does before its kept request runs: Not now says its line;
-// yes, while this build still cannot read the record, hands the agent the
-// update, the project's refresh and the command that carries on. Null runs the
-// kept request (or a bare `next`): `done`, or a yes once the record reads here.
+// yes, while this build still cannot read the record or the project's files
+// are a newer release's, hands the agent the update, the project's refresh and
+// the command that carries on. Null runs the kept request (or a bare `next`):
+// `done`, or a yes once neither is so.
 function updateAnswerStep(projectDir: string, answer: UpdateAnswer, rest: readonly string[]): Directive | null {
   if (answer === "later") return tellAndStop(NOT_NOW_LINE);
   if (answer === "done") return null;
   // With nothing selected, the team work on disk the two looks met (#2783's doors).
   const selected = loadStateFileIfPresent(projectDir);
   const version = selected === null ? newerTeamWorkHere(projectDir) : newerStateVersion(selected);
-  if (version === null) return null;
+  // No newer record: the question came from a flag this build does not take,
+  // in a project a newer release set up, and its kept request run here would
+  // only ask it again.
+  const release = version === null ? newerProjectSetUp(projectDir) : null;
+  const step = version !== null
+    ? () => newerStateStep(projectDir, version)
+    : release !== null
+    ? () => newerSetUpWorkStep(projectDir, release)
+    : null;
+  if (step === null) return null;
   if (newerWorkInstall(projectDir).kind !== "native" || process.env.AIDLC_UNATTENDED === "1") {
-    return tellAndStop(newerStateStep(projectDir, version));
+    return tellAndStop(step());
   }
   const carryOn = `${aidlcToolInvocation("orchestrate")} next --update-ai-dlc done${rest.length > 0 ? ` ${rest.join(" ")}` : ""}`;
   return printDirective(
@@ -8169,6 +8259,7 @@ export interface ParsedFlags {
   planName?: string; // --plan-name <name>: the tailored plan's name, as the person saw it at the gate
   saveAs?: string; // --save-as <name>: Approve and save as scope, saved by the creation
   storedPlanChanges?: boolean; // planChanges came from the request's stored settings, not from this command
+  storedDepth?: boolean; // depth came from the request's record (requestDepth), not from this command
   readOnly?: string; // the matched read-only flag, if any
   readOnlyArgs?: string[]; // allowlisted trailing args for the read-only flag (e.g. --doctor --export --output <dir>)
   config?: boolean; // --config [section]: terminal in-session project configuration alias
@@ -9245,11 +9336,12 @@ function unseenComposedPlanStep(
 
 // Whether a depth, review level, Guard Policy or switch typed here is not the
 // plan's own: its kept value, or its scope's where the record keeps none
-// (it keeps only what differs from that scope).
+// (it keeps only what differs from that scope; composedPlanDepth for the depth).
+// A depth read back from the request's record was typed with the request, not
+// here, so it is no reason to name another plan.
 function typedOffPlan(flags: ParsedFlags, plan: KeptComposerPlan): boolean {
   const stock = scopeSettingsOf(plan.scope);
-  const depth = plan.depth ?? (loadScopeMapping()[plan.scope]?.depth ?? "").toLowerCase();
-  if (flags.depth !== undefined && flags.depth.toLowerCase() !== depth) return true;
+  if (flags.depth !== undefined && !flags.storedDepth && flags.depth.toLowerCase() !== composedPlanDepth(plan)) return true;
   if (flags.review !== undefined && flags.review !== (plan.settings?.review ?? stock?.review_cap)) return true;
   if (flags.changeControl !== undefined && flags.changeControl !== (plan.guardPolicy ?? scopeGuardPolicyDefault(plan.scope))) {
     return true;
@@ -9279,7 +9371,8 @@ const stageChangesListed = (changes: PlanChanges): string =>
 // lists, depth, review level, ceremonies and Guard Policy from the record, never
 // those typed here (which typed value is the person's is the agent's reading of
 // their reply; a setting they asked for earlier in this chat still comes from
-// their words), and the other flags typed with this creation, the same request.
+// their words, and a depth typed with the request from its record, in place of
+// the plan's), and the other flags typed with this creation, the same request.
 function composedApprovalCommand(
   flags: ParsedFlags,
   scope: string,
@@ -9287,7 +9380,9 @@ function composedApprovalCommand(
   projectDir: string,
   described: boolean,
 ): string {
-  const asShown: ParsedFlags = { ...flags, depth: undefined, review: undefined, changeControl: undefined, ceremony: undefined };
+  const asShown: ParsedFlags = {
+    ...flags, depth: requestDepth(projectDir, flags.request), review: undefined, changeControl: undefined, ceremony: undefined,
+  };
   fillApprovedPlanSettings(asShown, shown, projectDir);
   const carried = carriedRoutingFlags({ ...asShown, planChanges: shown.changes });
   return `${aidlcToolInvocation("orchestrate")} next --scope ${scopeArg(scope)}` +
@@ -10063,12 +10158,33 @@ function composeDispatchDirective(
   const proposalShape = inFlight
     ? "mode in-flight, the current scopeName, an ars block (the five component scores with method codekb|fallback), an arsRationale, the preserved full effective grid, exact changes.skip and changes.add arrays, a per-change rationale, the running intent's guardPolicy value unchanged with a one-line guardPolicyRationale, a summary the strict validator computed, and two pre-rendered markdown tables (ARS scores with bands; per-stage decisions with reasoning)"
     : "mode matched|custom, scopeName (the stock scope when matched, a suggested name to save it under when custom), a nonblank creationDescription, an ars block (the five component scores with method codekb|fallback), an arsRationale, the per-stage EXECUTE/SKIP grid, ONE guardPolicy value (strict|relaxed|off: a matched proposal carries the stock scope's default or a stricter value the human asked for, a custom one starts from the classic scope's default, which the validator echoes as custom_start) with a one-line guardPolicyRationale, the six scopeSettings (sensors, learnings, summary_confirmation, plan_approval, and collaborators on|off, review_cap adversarial|advisory|none, starting from the matched scope's values, or for a custom proposal the classic scope's values in custom_start) with a one-line scopeSettingsRationale, the validator's typed creationSettings, for a custom proposal its baseScope, typed changes (changes.skip and changes.add stage slugs), and the validator's creationDepth when it names one, a per-SKIP rationale, a summary the validator computed, and two pre-rendered markdown tables (ARS scores with bands; per-stage decisions with reasoning)";
+  // The plan line names the depth the work is created at (the summary's depth)
+  // and what it means. A depth the person named themselves, typed with the
+  // request or set in this chat before the work existed (levelsKeptForNextWork,
+  // as creation reads it), is not always the one creation uses, so the line
+  // names none rather than one that may be wrong.
+  let depthKept = false;
+  if (!inFlight && flags.depth === undefined && flags.request !== undefined && engineProjectDir !== undefined) {
+    let session: string | null = null;
+    try {
+      session = resolveInvokingSessionId(engineProjectDir);
+    } catch {
+      session = null;
+    }
+    depthKept = levelsKeptForNextWork(engineProjectDir, session, flags.request).depth !== undefined;
+  }
+  const planLine = inFlight || flags.depth !== undefined || depthKept
+    ? '"Plan: <scopeName>, <shown> stages, <gates> approval questions"'
+    : '"Plan: <scopeName>, <shown> stages, <gates> approval questions, <depth> depth (<detail>)", with <depth> the ' +
+      'summary\'s depth and <detail> "the least detail in each document" for minimal, "a balanced amount of detail in ' +
+      'each document" for standard, or "the most detail in each document" for comprehensive, both left out when the ' +
+      "summary carries no depth";
   const modeContract = inFlight
     ? "the composer's mode is IN-FLIGHT and FINAL for the returned delta: nearest_stock is advisory, the running scope and frozen actions stay unchanged, and approval uses only changes.skip/changes.add through recompose; neither presentation nor comparison with stock grids may alter that delta"
     : "the composer's mode is FINAL for the grid it returned: it routed matched-vs-custom solely on the final proposal validator's nearest_stock distance, a matched proposal already carries the revalidated stock grid verbatim, and neither presentation nor your own comparison of grids ever changes the verdict - never re-derive it, and no proposal writes a scope file; if the human edits a matched stock grid, re-dispatch the composer, which must convert it to CUSTOM and revalidate before re-presenting";
   parts.push(
     `The composer runs \`${aidlcDispatcherInvocation("workspace detect")} --json\` (read-only scan + scope-registry paths), estimates the five entropy components (intent ambiguity, structural uncertainty, verification entropy, risk, unresolved assumptions) per its persona, and returns a structured proposal: ${proposalShape}.`,
-    `Render the proposal to the human as a SHORT offer before the approve/edit/reject gate (first read composer.md, beside the aidlc skill's SKILL.md, and follow it): (1) a two-or-three-sentence recommendation in your own words - what kind of change this looks like, how much process you suggest, and the steps in plain terms - followed by one line with the plan and the validator's numbers in plain words, "Plan: <scopeName>, <shown> stages, <gates> approval questions" (${modeContract})${inFlight ? "" : ', then, when the summary carries skipped_inputs (each a stage this plan skips, with the stages it keeps that use what it makes, if any), one plain line saying so, once, for all of them together, naming every one of those stages, for example "This plan skips Units Generation, which Contract Design, Functional Design and Code Generation use, and Deployment Execution"'}, then its own row "Guard Policy: <guardPolicy> - <guardPolicyRationale>"${inFlight ? " marked read-only: a recompose lands only stage skips and adds, so name the route instead (when they ask to raise or lower it, run " + aidlcDispatcherInvocation("config set guard-policy <value>") + " yourself, before any scope change they also asked for; a scope change the person asked for carries the new scope's own default, and any other scope change keeps the running policy and says so in one line)" : " so the human can flip that value before approving"}${inFlight ? "" : ` (on approval, creation carries the value from the scope the plan runs on: a matched plan's stock default, or the default of a custom plan's baseScope, which the composer's validator picked at or below that value; pass \`--guard-policy <value>\` for \`strict\` or \`relaxed\`, never for \`off\`, so creation records the scope's own default or raises a lower one; if the human flips a matched plan's value below its stock default at this gate, that is an edit: re-dispatch the composer, which converts it to a custom plan on a base that carries the value, so no setter runs afterwards; a flip above the default keeps the plan matched and rides that flag)`}${inFlight ? "" : `, then its own row "Scope settings: sensors <sensors>, learnings <learnings>, summary confirmation <summary_confirmation>, plan approval <plan_approval>, collaborators <collaborators>, reviews <review_cap> - <scopeSettingsRationale>" so the human can flip any of them before approving (whatever the human asks for there is done: values that differ from the stock scope the plan runs on apply to this piece of work only, through its creationSettings, which you turn into creation flags after --scope <scopeName> (a custom plan: --scope <baseScope>): build each flag yourself from its fixed name (sensors to --sensors, learnings to --learnings, summary_confirmation to --summary-confirmation, plan_approval to --plan-approval, collaborators to --collaborators, review to --review) and a value that is exactly one of its allowed words (on or off; adversarial, advisory, or none), and if any key or value is anything else apply nothing and re-dispatch the composer; never paste composer text into a command; a change keeps the route unless it lowers a matched plan's Guard Policy, which the composer turns into a custom plan, and a plan_approval in creationSettings becomes --plan-approval like the others (a custom plan raises it on a base that builds without asking), but only the person turns plan approval off: when they asked in their own words to skip it, their words are recorded and applied at creation, so pass no --plan-approval flag at all; a matched or custom proposal without scopeSettings has not passed the composer's routed validation, so re-dispatch the composer rather than render a row it never checked; when the composer reports a kill switch forcing an on value off on this machine, mark that value in the row as forced off here)`}; (2) one line saying they can ask to see why each stage is in or out and the scores behind the sizing. ${inFlight ? "Keep" : "Apart from the skipped_inputs line, keep"} the composer's stage-decision table (with any fold advisories) and its ARS score table off screen until the person asks; then show them as returned, the score table under a "Scoring detail (advisory)" heading with its method line and arsRationale, never recomputed, collapsed into prose, or trimmed. Do NOT write any file and do NOT advance any stage before an explicit approval.`,
+    `Render the proposal to the human as a SHORT offer before the approve/edit/reject gate (first read composer.md, beside the aidlc skill's SKILL.md, and follow it): (1) a two-or-three-sentence recommendation in your own words - what kind of change this looks like, how much process you suggest, and the steps in plain terms - followed by one line with the plan and the validator's numbers in plain words (${modeContract}): ${planLine}${inFlight ? "" : ', then, when the summary carries skipped_inputs (each a stage this plan skips, with the stages it keeps that use what it makes, if any), one plain line saying so, once, for all of them together, naming every one of those stages, for example "This plan skips Units Generation, which Contract Design, Functional Design and Code Generation use, and Deployment Execution"'}, then its own row "Guard Policy: <guardPolicy> - <guardPolicyRationale>"${inFlight ? " marked read-only: a recompose lands only stage skips and adds, so name the route instead (when they ask to raise or lower it, run " + aidlcDispatcherInvocation("config set guard-policy <value>") + " yourself, before any scope change they also asked for; a scope change the person asked for carries the new scope's own default, and any other scope change keeps the running policy and says so in one line)" : " so the human can flip that value before approving"}${inFlight ? "" : ` (on approval, creation carries the value from the scope the plan runs on: a matched plan's stock default, or the default of a custom plan's baseScope, which the composer's validator picked at or below that value; pass \`--guard-policy <value>\` for \`strict\` or \`relaxed\`, never for \`off\`, so creation records the scope's own default or raises a lower one; if the human flips a matched plan's value below its stock default at this gate, that is an edit: re-dispatch the composer, which converts it to a custom plan on a base that carries the value, so no setter runs afterwards; a flip above the default keeps the plan matched and rides that flag)`}${inFlight ? "" : `, then its own row "Scope settings: sensors <sensors>, learnings <learnings>, summary confirmation <summary_confirmation>, plan approval <plan_approval>, collaborators <collaborators>, reviews <review_cap> - <scopeSettingsRationale>" so the human can flip any of them before approving (whatever the human asks for there is done: values that differ from the stock scope the plan runs on apply to this piece of work only, through its creationSettings, which you turn into creation flags after --scope <scopeName> (a custom plan: --scope <baseScope>): build each flag yourself from its fixed name (sensors to --sensors, learnings to --learnings, summary_confirmation to --summary-confirmation, plan_approval to --plan-approval, collaborators to --collaborators, review to --review) and a value that is exactly one of its allowed words (on or off; adversarial, advisory, or none), and if any key or value is anything else apply nothing and re-dispatch the composer; never paste composer text into a command; a change keeps the route unless it lowers a matched plan's Guard Policy, which the composer turns into a custom plan, and a plan_approval in creationSettings becomes --plan-approval like the others (a custom plan raises it on a base that builds without asking), but only the person turns plan approval off: when they asked in their own words to skip it, their words are recorded and applied at creation, so pass no --plan-approval flag at all; a matched or custom proposal without scopeSettings has not passed the composer's routed validation, so re-dispatch the composer rather than render a row it never checked; when the composer reports a kill switch forcing an on value off on this machine, mark that value in the row as forced off here)`}; (2) one line saying they can ask to see why each stage is in or out and the scores behind the sizing. ${inFlight ? "Keep" : "Apart from the skipped_inputs line, keep"} the composer's stage-decision table (with any fold advisories) and its ARS score table off screen until the person asks; then show them as returned, the score table under a "Scoring detail (advisory)" heading with its method line and arsRationale, never recomputed, collapsed into prose, or trimmed. Do NOT write any file and do NOT advance any stage before an explicit approval.`,
   );
   if (!inFlight) {
     parts.push(
@@ -10319,14 +10435,16 @@ function leadAddressStep(projectDir: string, address: string, options: { theirWo
     if ((looked.movedAtAddress ?? []).length > 0) return lineEndingTurn(looked.movedAtAddress!.join(" "));
     const unreadable = looked.unreadableAtAddress ?? [];
     const gone = looked.goneAtAddress ?? [];
-    if (unreadable.length > 0) return lineEndingTurn([...new Set(unreadable)].map(planUnreadableLine).join(" "));
+    if (unreadable.length > 0) return lineEndingTurn([...new Set(unreadable)].join(" "));
     if (looked.readAtAddress === 0 && gone.length > 0) return lineEndingTurn(gone.map(planGoneLine).join(" "));
     const nothing = nothingToTakeLine(looked.passed.filter((entry) => sameGitAddress(entry.address, address)));
     if (nothing !== null) return lineEndingTurn(nothing);
     return looked.readAtAddress === 0 ? lineEndingTurn(`${maskUserinfo(address)} has no plan shared in it yet.`) : null;
   }
   const offer = takeOfferOf(looked);
-  return options.theirWords === true ? offerOnTheirWords(projectDir, offer, `next --lead-address ${shellSingleQuote(address)}`, address) : offer;
+  return options.theirWords === true
+    ? offerOnTheirWords(projectDir, offer, `next --lead-address ${quoteCommandArgument(address, undefined, "always")}`, address)
+    : offer;
 }
 
 // The person asked what they can take with no address (--units): the Units of
@@ -10636,7 +10754,7 @@ type LookedHome = {
 // What a look read beyond the plans it offers: the repositories the person's
 // ask read and could not read (for the ask when none holds a plan), the plans
 // at the address said that are gone from there or do not read, and the plans of
-// work here whose copy does not read.
+// work here whose copy does not read (each of those two as its line to say).
 type LookedBeyond = {
   read?: string[]; unread?: Array<{ name: string; said: string | null }>;
   goneAtAddress?: PlanJson[]; unreadableAtAddress?: string[]; unreadable: string[];
@@ -10761,7 +10879,8 @@ function plansLooked(projectDir: string, now: boolean, asked?: { address?: strin
       const there = found.plans.filter((read) => sameGitAddress(read.kind === "read" ? read.plan.place.address : read.place.address, asked.address!));
       readAtAddress = there.length;
       beyond.goneAtAddress = found.saidGone ?? [];
-      beyond.unreadableAtAddress = there.flatMap((read) => (read.kind === "unreadable" ? [read.place.repo] : []));
+      beyond.unreadableAtAddress = there.flatMap((read) =>
+        (read.kind === "unreadable" ? [planUnreadableLine(read.place.repo, textAt(projectDir, read.place.copy, "plan.json"))] : []));
       if (there.some((read) => read.kind === "read")) keepSaidPlan(projectDir, asked.address);
     }
     for (const { from, built: told, held, follow } of found.moved) {
@@ -10846,7 +10965,8 @@ function plansLooked(projectDir: string, now: boolean, asked?: { address?: strin
     }
     const others = unread.filter((entry) => !atPlan(entry));
     if (others.length > 0) beyond.recordsUnreached.push({ repos: [...new Set(others.map((entry) => entry.repo))], said: others[0].said });
-    if (read.kind === "unreadable" && onDisk === null && textAt(projectDir, place.copy, "plan.json") !== null) beyond.unreadable.push(place.repo);
+    const text = read.kind === "unreadable" && onDisk === null ? textAt(projectDir, place.copy, "plan.json") : null;
+    if (text !== null) beyond.unreadable.push(planUnreadableLine(place.repo, text));
     if (read.kind !== "read") continue;
     const plan = read.plan.plan;
     homes.push({
@@ -10934,7 +11054,7 @@ function unitTakeLook(
   const waits = { units: new Set<string>(), sets: [] as WaitSet[], early: [] as string[][] };
   const looked = plansLooked(projectDir, now, asked);
   // A build's plan that does not read, or whose repository did not answer: said once, and the rest offered.
-  for (const repo of new Set(looked.unreadable)) sayWithStepOnce(projectDir, planUnreadableLine(repo));
+  for (const line of new Set(looked.unreadable)) sayWithStepOnce(projectDir, line);
   for (const line of looked.moved) sayWithStepOnce(projectDir, line);
   for (const { plan, built } of looked.gone) {
     sayWithStepOnce(projectDir, built
@@ -15235,7 +15355,9 @@ function routeNext(agentArgs: string[], projectDir: string | undefined): void {
   // agent just ran, which is its next action, not an error that ends the turn
   // and not a question put to the person about words they may never have typed.
   // No narration, so nothing here reaches them; the agent has their own line in
-  // the chat and reads what they meant, then runs `next` again.
+  // the chat and reads what they meant, then runs `next` again. The one
+  // exception is a lone flag in a project a newer release set up (in the branch
+  // itself, below): there the update question is the step.
   // The other two readings of a line this engine could not read whole: a value
   // its own table does not hold, a plan word at the start of their sentence, or
   // one of its nouns with their sentence after it. Same shape as the untaken
@@ -15302,6 +15424,16 @@ function routeNext(agentArgs: string[], projectDir: string | undefined): void {
   }
 
   if (flags.untakenFlag !== undefined) {
+    // The flag on its own, with none of the person's words beside it, is how a
+    // newer release's skill meets this build: in a project that release set up,
+    // the way on is the update, not another reading of the line. A line with
+    // their words keeps every reading below, so a request this build can run is
+    // never put behind the question.
+    const release = flags.intent === undefined ? newerProjectSetUp(resolveProjectDir(projectDir)) : null;
+    if (release !== null) {
+      emit(newerWorkOffer(resolveProjectDir(projectDir), release, args, false, true));
+      return;
+    }
     const open = openPlanApprovalQuestion(resolveProjectDir(projectDir));
     const next = `${aidlcToolInvocation("orchestrate")} next`;
     const named = flags.untakenFlagValue === undefined
@@ -15495,6 +15627,11 @@ function routeNext(agentArgs: string[], projectDir: string | undefined): void {
       emit(step);
       return;
     }
+    // The depth typed with the composition rides from its entry, which is spent here.
+    if (flags.depth === undefined) {
+      flags.depth = requestDepth(questionDir, composition.id);
+      flags.storedDepth = flags.depth !== undefined || undefined;
+    }
     const described = saveQuestion(questionDir, flags.intent, flags.scope ?? "", "front", undefined, false, composition.id);
     deleteQuestion(questionDir, composition.id);
     flags.request = described.id;
@@ -15526,9 +15663,16 @@ function routeNext(agentArgs: string[], projectDir: string | undefined): void {
     // --request` an open stage question hands on) gets the stored settings; the
     // ask's own commands already carry theirs.
     const bare = !flags.newIntent && !flags.continue && !flags.compose && flags.record === undefined;
+    const depthTyped = flags.depth !== undefined;
     if (bare && !fillStoredSettings(flags, found)) {
       emit(errorDirective(QUESTION_UNAVAILABLE));
       return;
+    }
+    // The depth typed with the request comes from its one reader, which also
+    // reads the root a derived question keeps it on; a depth on this command wins.
+    if (bare && !depthTyped) {
+      flags.depth = requestDepth(questionDir, found.id);
+      flags.storedDepth = flags.depth !== undefined || undefined;
     }
     question = found;
     if (found.origin === "routing" && flags.compose && flags.markedWords && flags.intent?.trim()) {
@@ -16641,15 +16785,23 @@ function routeNext(agentArgs: string[], projectDir: string | undefined): void {
     if (flags.intent && !flags.request && !inFlight) {
       splitSaid = documentSplitSentence(flags.intent);
       flags.request = saveQuestion(
-        pd, flags.intent, flags.scope ?? "", "front", undefined, false, undefined, undefined, undefined, undefined, undefined,
-        false,
+        pd, flags.intent, flags.scope ?? "", "front", undefined, false, undefined, undefined, typedDepthKept(flags), undefined,
+        undefined, false,
       ).id;
       newestRequestReplaces(pd, flags.request, flags.intent);
     } else if (!flags.request && !inFlight) {
       // A report-only or task-less composition is described only on approval,
       // and its approval names this entry, so words said at its gate (plan
       // approval off) reach the work it creates and no other.
-      flags.request = saveQuestion(pd, "", flags.scope ?? "", "compose").id;
+      flags.request = saveQuestion(pd, "", flags.scope ?? "", "compose", undefined, false, undefined, undefined, typedDepthKept(flags)).id;
+    } else if (!inFlight && flags.depth === undefined) {
+      // Composed again for its request without the flag: the depth typed with
+      // the request still stands, so the dispatch says it as it did before.
+      const stored = requestDepth(pd, flags.request);
+      if (stored !== undefined) {
+        flags.depth = stored;
+        flags.storedDepth = true;
+      }
     }
     // The plan's creation for this request records the composer's scores, and
     // tells the type the composer planned for from the one the scan found now.
@@ -19130,8 +19282,9 @@ function unitReceiptOnlyStep(
   if (stateContent === null) return null;
   if (!ledger.inUse || ledger.receipts.has(unit) || ledger.skipped.has(unit)) return null;
   if (kindVacuous(node, unitKind) || ledger.mode === "wave" || ledger.mode === "mixed") return null;
-  const unitMajor = getField(stateContent, "Construction Iteration")?.trim() === "unit-major";
-  if (!unitMajor && waveEligible(node) && ledger.mode === "none" && ledger.checkpoint === null) return null;
+  if (waveSettlesUnit(projectDir, stateContent, node, unit, scope, {
+    mode: ledger.mode, evidence: routingEvidenceFor(projectDir, stateContent),
+  })) return null;
   const own = ledger.open.find((entry) => entry.unit === unit);
   if (own?.state === "paused" && !pausedCounts) return null;
   if (ledger.checkpoint !== null && ledger.checkpoint.unit !== unit) return null;
@@ -20741,10 +20894,12 @@ function proposalsWaiting(claim: UnitClaimView | undefined): NonNullable<UnitCla
 }
 
 // A team's proposed change asked of the plan's owner, the question's and the board's offer's one sentence: their words,
-// and where their version is (`at`), where there is one.
+// quoted whole on one line (quotedWhole: a record is written by anyone who can push to it), and where their version is
+// (`at`), where there is one.
 function amendQuestion(claim: UnitClaimView, entry: NonNullable<UnitClaimView["payload"]["proposals"]>[number], at: string | null): string {
+  const words = quotedWhole(entry.words);
   return `${builderOf(claim)} proposes a change to the ${inputName(entry.input)} for ${claim.unit}` +
-    `${entry.words ? ` ("${entry.words}")` : ""}.${at !== null ? ` Their version is at ${at}.` : ""} ` +
+    `${words === null ? "" : ` (${words})`}.${at !== null ? ` Their version is at ${at}.` : ""} ` +
     "Approve it for every Unit that uses it, or turn it down?";
 }
 
@@ -20762,10 +20917,15 @@ function amendOffer(projectDir: string, claim: UnitClaimView, entry: NonNullable
   };
 }
 
-// The board's offer of a Unit's sign-off: the question once more in the board's words, with its command.
-function signOffOffer(claim: UnitClaimView): StepOffer {
+// A check as the take line names it: the setter's own name for it.
+const checkNamed = (fence: Parameters<typeof checksNamed>[0][number]): string => checksNamed([fence]);
+
+// The board's offer of a Unit's sign-off: the question once more in the board's words, with what the build ran with
+// otherwise than the plan (ownSettingsLine), and its command.
+function signOffOffer(projectDir: string, claim: UnitClaimView): StepOffer {
+  const own = ownSettingsLine(projectDir, claim, "it", checkNamed);
   return {
-    question: `${claim.unit} came back from ${builderOf(claim)}. Sign it off?`,
+    question: `${claim.unit} came back from ${builderOf(claim)}.${own === "" ? "" : ` ${own}`} Sign it off?`,
     choices: [
       { label: "Sign it off", command: `${aidlcToolInvocation("unit")} sign-off ${shellArg(claim.unit)} ${unitWordsArg("sign-off", claim.unit)}` },
       { label: "Not now" },
@@ -20808,14 +20968,17 @@ function leadSignOffAsk(
     const mark = engineAskMark(projectDir, askName);
     if (mark !== null && engineAskAnswered(projectDir, mark, "unit-signoff")) continue;
     noteEngineAskMark(projectDir, askName);
-    offersOnce(projectDir, [signOffOffer(toSignOff)]);
+    offersOnce(projectDir, [signOffOffer(projectDir, toSignOff)]);
     // Joined as the board's row is where a repo is not read here.
     const unread = resultReposNotHere(projectDir, toSignOff.payload, reading.verdicts);
+    // What the build ran with otherwise than the plan, said where the lead judges the Unit.
+    const own = ownSettingsLine(projectDir, toSignOff, "it", checkNamed);
     return {
       kind: "ask",
       ask_type: "unit-signoff",
       response_route: "command",
-      question: `${toSignOff.unit} came back from ${builderOf(toSignOff)}${unread.length > 0 ? "," : ":"} ${mergedOrNotHere(reading.verdicts, unread)}. Sign it off?`,
+      question: `${toSignOff.unit} came back from ${builderOf(toSignOff)}${unread.length > 0 ? "," : ":"} ` +
+        `${mergedOrNotHere(reading.verdicts, unread)}.${own === "" ? "" : ` ${own}`} Sign it off?`,
       choices: [
         {
           label: "Sign it off",
@@ -21271,6 +21434,7 @@ function emitTeamUnitMajorRunStage(
       }
     }
   }
+  const signOffAsks = teamHome && leadSignOffOn(stateContent, projectDir);
   // A team's result built on its own edit of a shared input, made on the
   // version before the lead's change: said once.
   for (const claim of teamHome && !isReadOnlyEngineProbe() ? overview?.claims.values() ?? [] : []) {
@@ -21278,6 +21442,12 @@ function emitTeamUnitMajorRunStage(
       sayWithStepOnce(projectDir, `${builderOf(claim)}'s copy of the ${inputName(input)} has their own edit, ` +
         "made on the version before your change, and they kept it: what they built uses theirs.");
     }
+    // What a team's build ran with otherwise than the plan, where the lead's sign-off is off (with it on, the sign-off
+    // question says it): once in each chat until the Unit is merged. The step whose look first finds the merge still
+    // says it, beside the merge, so a Unit merged before the lead looks is said too.
+    const merged = claim.payload.done === true || claim.landed === true;
+    const own = claim.status === "claimed" && !merged && !signOffAsks ? ownSettingsLine(projectDir, claim, claim.unit, checkNamed) : "";
+    if (own !== "") sayWithStepOnce(projectDir, `${own} It is your call whether ${claim.unit} is fine as it is.`);
   }
   // A team checkout that is no home walks only the Units it holds (unitsHeldHere).
   const held = scopeStamp || teamHome ? null : teamWalkHeldUnits(projectDir);
@@ -21514,11 +21684,13 @@ function emitTeamUnitMajorRunStage(
     const answers = [...(planChange === null ? [] : [planChangeOffer(planChange)]), ...[...(overview?.claims.values() ?? [])]
       .filter((claim) => claim.status === "claimed").flatMap((claim) => [
         ...proposalsWaiting(claim).map((entry) => amendOffer(projectDir, claim, entry)),
-        ...(signOffReading(claim, signOffOn)?.waits === true ? [signOffOffer(claim)] : []),
+        ...(signOffReading(claim, signOffOn)?.waits === true ? [signOffOffer(projectDir, claim)] : []),
       ])];
     // The rhythm is the lead's to choose, asked until they answer: each choice
     // runs the setter, so their answer is on the record and not asked again.
-    // With every Unit done there is no Unit left to approve, so it is not asked.
+    // Once at the end is fewer approvals, so its command names the message the
+    // lead answered in. With every Unit done there is no Unit left to approve,
+    // so it is not asked.
     const setRhythm = `${aidlcToolInvocation("state")} set-unit-gate-rhythm`;
     const rhythm = teamHome && !keepsWalk && !unitGateRhythmChosen(stateContent, () => leadsKeptPlan(projectDir)) &&
         unitGateRhythmCanBe(projectDir, stateContent, "unit-end") && !planUnitsAllDone(projectDir)
@@ -21526,7 +21698,7 @@ function emitTeamUnitMajorRunStage(
         question: TEAM_RHYTHM_OFFER,
         choices: [
           { label: "Keep approvals after every stage", recommended: true as const, command: `${setRhythm} per-stage` },
-          { label: "Approve once at the end of each Unit", command: `${setRhythm} unit-end` },
+          { label: "Approve once at the end of each Unit", command: `${setRhythm} unit-end --message <id>` },
         ],
       }]
       : [];
@@ -23429,20 +23601,13 @@ function emitForSlug(
   }
   if (node && isPerUnit(node)) {
     if (
-      stateContent && checkpointPolicyEnabled(stateContent) &&
-      !isTeamUnitOwnership(stateContent) && constructionSkeletonOn(stateContent) &&
-      !usesStageLevelPerUnitArtifacts(scope, stateContent)
+      stateContent &&
+      skeletonUnitWalkedAlone(projectDir, stateContent, scope, { evidence: routingEvidenceFor(projectDir, stateContent) }) !== null
     ) {
-      const dag = resolveBoltBatches(projectDir, routingEvidenceFor(projectDir, stateContent));
-      if (
-        dag.state === "ok" && dag.units.length > 0 &&
-        !approvedConstructionUnits(projectDir, stateContent, routingEvidenceFor(projectDir, stateContent)).has(dag.batches.flat()[0])
-      ) {
-        emitUnitMajorRunStage(
-          node, projectType, scope, stateContent, recordPrefix, codekbCtx, projectDir, true,
-        );
-        return;
-      }
+      emitUnitMajorRunStage(
+        node, projectType, scope, stateContent, recordPrefix, codekbCtx, projectDir, true,
+      );
+      return;
     }
     // Unit-major iteration (opt-in) covers EVERY per-unit Construction stage,
     // code-generation included (the swarm never fires under unit-major - see
@@ -26360,17 +26525,29 @@ function namesNoChoiceStep(
     );
 }
 
-// `intent delete <name>`: the delete handler's own look (`--dry-run`) says
-// whether deleting would lose something for good or leave the team's plan open.
-// Nothing to say, or the person's typed `--yes`: the agent runs the delete. Else
-// the one question, whose yes comes back here bound to what it showed
-// (`--expect-shown`); a changed fact is said, and the question asked again. Any
-// other word after the name is the agent's to read: nothing runs.
+// `intent delete <name>`: the delete handler's own look (`--dry-run`), given the
+// yes this command carries, says whether it would delete or what it would ask:
+// deleting loses something for good, or leaves the team's plan open. Nothing to
+// ask: the agent runs the delete. Else the one question, whose yes comes back
+// here bound to what it showed (`--expect-shown`); where deleting loses
+// something for good and the command carries a sign of an agent's host, that
+// yes is the person's own, so the agent names the message they picked it in
+// (`--message`) and comes back here once more, and a `--yes` that is not
+// theirs is asked about (personsYesRefusal decides it). When none of the
+// messages named is their pick, the agent comes back with `--asked-again`,
+// and the question comes back with a line at its head saying so. A changed
+// fact is said, and the question asked again. Any other word after the name
+// is the agent's to read: nothing runs.
 function deleteStep(pd: string, name: string, rest: readonly string[]): Directive {
   const at = rest.indexOf("--expect-shown");
   const shown = at >= 0 ? rest[at + 1] : undefined;
   const yes = rest.includes("--yes");
-  const theirs = rest.filter((token, i) => token !== "--yes" && !(at >= 0 && (i === at || i === at + 1)));
+  const askedAgain = rest.includes("--asked-again");
+  const said = rest.indexOf("--message");
+  const message = said >= 0 ? rest[said + 1] : undefined;
+  const flag = (i: number): boolean =>
+    (at >= 0 && (i === at || i === at + 1)) || (message !== undefined && (i === said || i === said + 1));
+  const theirs = rest.filter((token, i) => token !== "--yes" && token !== "--asked-again" && !flag(i));
   const word = (value: string): string => quoteCommandArgument(value);
   const runIt = (tail: string): Directive => printDirective(
     `Run \`${aidlcDispatcherInvocation(`intent delete ${word(name)}`)}${tail}\`, print its output verbatim, then stop. ` +
@@ -26384,30 +26561,66 @@ function deleteStep(pd: string, name: string, rest: readonly string[]): Directiv
         "what it returns; if you cannot tell what they meant, ask them once in plain words.",
     );
   }
-  if (yes) return runIt(" --yes");
-  const look = runTool("aidlc.ts", [
-    "engine", "intent", "delete", name, "--dry-run", ...(shown === undefined ? [] : ["--expect-shown", shown]), "--project-dir", pd,
-  ]);
-  let read: { name?: string; label?: string; question?: string | null; shown?: string; changed?: string } = {};
+  const carried = [
+    ...(yes ? ["--yes"] : []), ...(shown === undefined ? [] : ["--expect-shown", shown]),
+    ...(message === undefined ? [] : ["--message", message]),
+  ];
+  // The look reads the yes as the run would: a command with no sign of an
+  // agent's host is not handed the engine's chat, which would be one.
+  const look = runTool(
+    "aidlc.ts",
+    ["engine", "intent", "delete", name, "--dry-run", ...carried, "--project-dir", pd],
+    carriesAgentHostSign() ? engineChildEnv() : process.env,
+  );
+  let read: { name?: string; label?: string; question?: string | null; shown?: string; changed?: string; archived?: boolean } = {};
   try {
     read = look.ok ? JSON.parse(look.stdout.trim()) : {};
   } catch {
     read = {};
   }
-  // A refusal, or a look that could not be read: the run says it in its own words.
-  if (!look.ok || typeof read.shown !== "string") return runIt("");
-  if (!read.question) return runIt("");
-  if (shown !== undefined && shown === read.shown) return runIt(` --expect-shown ${read.shown}`);
+  // A refusal, or a look that could not be read: the run, with what this
+  // command carries, says it in its own words and decides the yes itself.
+  // Nothing to ask: the same run deletes.
+  if (!look.ok || typeof read.shown !== "string" || !read.question) {
+    return runIt(carried.map((arg) => ` ${word(arg)}`).join(""));
+  }
   const label = read.label ?? name;
   const again = `${aidlcToolInvocation("orchestrate")} next intent delete ${word(read.name ?? name)} --expect-shown ${read.shown}`;
+  // Delete it, where deleting loses something for good and no message of the
+  // person's stands behind it yet: the agent names the one they picked it in.
+  // With none of theirs to name, or none of them their pick, the question again.
+  if (!askedAgain && shown !== undefined && shown === read.shown && requestMessages(pd, "intent-delete").length > 0) {
+    return printDirective(requestMessageStep(
+      pd,
+      `Nothing was deleted: deleting \`${label}\` loses work for good, so only the person can say yes to it. Show them ` +
+        `the question again: run \`${aidlcToolInvocation("orchestrate")} next intent delete ${word(read.name ?? name)} ` +
+        "--asked-again` and act on their pick.",
+      "intent-delete",
+      `\`${again}\``,
+    ));
+  }
+  // The same yes with no answer of theirs to name, or with their pick among
+  // none of the messages named: the question again, said as such, with the
+  // ways that need no answer here. A changed fact's own line says more, and
+  // leads instead.
+  const typed = `\`${aidlcDispatcherInvocation(`intent delete ${word(read.name ?? name)}`)} --yes\``;
+  const lead = read.changed ?? (askedAgain
+    ? "I could not find your answer in this chat, so nothing was deleted and here is the question again. If picking " +
+      "Delete it brings it back again, keep a way back first, where the question below shows one, and then ask me " +
+      `again; or type ${typed} yourself in a terminal outside your AI tool.`
+    : shown !== undefined && shown === read.shown
+    ? "Nothing was deleted: I have no answer from you to this question, so I am asking it now. If you already " +
+      "answered and it keeps coming back, keep a way back first where the question gives one and delete it again, " +
+      `or type ${typed} yourself in a terminal outside your AI tool.`
+    : undefined);
   return {
     kind: "ask",
     ask_type: "intent-delete",
     response_route: "command",
-    question: read.changed ? `${read.changed}\n\n${read.question}` : read.question,
+    question: lead ? `${lead}\n\n${read.question}` : read.question,
     choices: [
       { label: "Delete it", detail: `Deletes \`${label}\` now, with what is said above.`, command: again },
-      { label: "Not now", detail: `Nothing is deleted; \`${label}\` stays set aside.` },
+      { label: "Not now", detail: read.archived === false ? "Nothing is deleted." : `Nothing is deleted; \`${label}\` stays set aside.` },
     ],
   } as Directive;
 }

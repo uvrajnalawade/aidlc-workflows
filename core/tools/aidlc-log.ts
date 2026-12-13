@@ -8,6 +8,7 @@
 
 import { reviewedSourceMoved } from "./aidlc-swarm-source.ts";
 import { constructionPolicyRecovery } from "./aidlc-guard-operation.ts";
+import { waveSettlesUnit } from "./aidlc-construction-checkpoints.ts";
 import { projectDirFlag, settleClaudeTurnsFirst } from "./aidlc-claude-turn-pending.ts";
 import { CHANGE_NOTICES_NOTE, otherWorkNote, reviewRequestNote, reviewVerdictNote } from "./aidlc-directive.ts";
 import {
@@ -169,7 +170,6 @@ import {
   unitMajorLifecycleMode,
   isAutonomousSwarmStage,
   unitOpenCheckpoints,
-  waveEligible,
   loadStageGraphAll,
   isNonAnswer,
   ANSWER_MODE_LABELS,
@@ -1968,28 +1968,68 @@ function pendingSummaryDecision(
   return { pending: true, humanAfterDecision: false };
 }
 
-// Which chat's reply answers it is the protected question's (requireProtectedResponse):
-// the one this chat asked, or the one another chat asked that the person's reply here took.
-function pendingVerificationDecision(pd: string, stage: string, sha256: string): boolean {
+// The Command SHA-256 of the verification command question waiting for its
+// answer in this stage, or null. Which chat's reply answers it is the protected
+// question's (requireProtectedResponse): the one this chat asked, or the one
+// another chat asked that the person's reply here took.
+function pendingVerificationCommand(pd: string, stage: string): string | null {
   const unreadable: string[] = [];
   const rows = readAuditShardEvents(pd, undefined, undefined, unreadable).filter(
     (row) => !auditBlockField(row.block, "Workflow")?.startsWith("single-stage:"),
   );
-  if (unreadable.length) return false;
+  if (unreadable.length) return null;
   const workflows = maximalAttemptEvents(rows.filter((row) => row.event === "WORKFLOW_STARTED"));
-  if (workflows.length !== 1) return false;
+  if (workflows.length !== 1) return null;
   // A later proposal or answer supersedes the old question, even when its
   // command or stage differs. Cross-shard ties never pick an arbitrary winner.
   const actions = maximalAttemptEvents(rows.filter((row) =>
     ["DECISION_RECORDED", "QUESTION_ANSWERED", "VERIFICATION_COMMAND_RECORDED"].includes(row.event) &&
     auditBlockField(row.block, "Checkpoint") === VERIFICATION_COMMAND_CHECKPOINT,
   ));
-  if (actions.length !== 1) return false;
+  if (actions.length !== 1) return null;
   const decision = actions[0];
   return decision.event === "DECISION_RECORDED" &&
     attemptEventDefinitelyBefore(workflows[0], decision) &&
-    auditBlockField(decision.block, "Stage") === stage &&
-    auditBlockField(decision.block, "Command SHA-256") === sha256;
+    auditBlockField(decision.block, "Stage") === stage
+    ? auditBlockField(decision.block, "Command SHA-256")
+    : null;
+}
+
+// A yes that names another command ("yes, but use npm run test:ci instead")
+// approves that command: the agent read that their reply approves it and hands
+// it in; the tool checks only that it stands, character for character and as
+// whole words, in the reply the waiting question's answer takes (`named`, else
+// the one the hook kept for that question), never what the words mean. Whole
+// words: on each side of one occurrence is the reply's start or end,
+// whitespace, a quote mark or a bracket, or after it closing punctuation before
+// whitespace or the end, so `npm run test` inside `npm run test:ci` does not
+// count. Returns that question's command hash for requireProtectedResponse,
+// which checks the question and the reply as for any answer; null keeps the
+// refusal, so the command is asked about.
+function questionAnsweredWithCommand(
+  pd: string, stage: string, session: string, named: { message: string } | undefined, command: string,
+): string | null {
+  const asked = pendingVerificationCommand(pd, stage);
+  // An empty command is found at every place in the reply, so the search below would never end.
+  if (asked === null || command === "") return null;
+  let words: string | undefined;
+  if (named !== undefined) {
+    const said = readMessage(pd, named.message)?.words;
+    words = said ? personsWordsText(said) : undefined;
+  } else {
+    const kept = readProtectedResponse(pd, session);
+    words = kept !== null && kept.challengeId === readProtectedQuestion(pd, session)?.challengeId ? kept.words : undefined;
+  }
+  if (words === undefined) return null;
+  const reply = words;
+  const edge = (at: number): boolean => at < 0 || at >= reply.length || /\s/.test(reply[at]);
+  const before = (at: number): boolean => edge(at) || "`'\"([".includes(reply[at]);
+  const after = (at: number): boolean =>
+    edge(at) || "`'\")]".includes(reply[at]) || (".,;!?".includes(reply[at]) && edge(at + 1));
+  for (let at = reply.indexOf(command); at !== -1; at = reply.indexOf(command, at + 1)) {
+    if (before(at - 1) && after(at + command.length)) return asked;
+  }
+  return null;
 }
 
 function pendingConstructionPolicyDecision(pd: string, stage: string, field: string, value: string): boolean {
@@ -2732,16 +2772,31 @@ function handleAnswer(args: string[]): void {
       flags.single === "true" ? `single-stage:${flags.stage}` : undefined;
 
     if (verificationCommand) {
-      if (!pendingVerificationDecision(pd, flags.stage, verificationCommand.sha256)) {
+      const named = namedProtectedReply(pd, flags.stage, fields.Session, flags.message);
+      // The question this answers: the one asked about this command, or, for an
+      // Approve, the waiting one when their reply holds this command
+      // (questionAnsweredWithCommand).
+      const asked = pendingVerificationCommand(pd, flags.stage) === verificationCommand.sha256
+        ? verificationCommand.sha256
+        : flags.details === "Approve"
+          ? questionAnsweredWithCommand(pd, flags.stage, fields.Session, named, verificationCommand.command)
+          : null;
+      if (asked === null) {
         error("No matching pending DECISION_RECORDED with the same Command SHA-256 exists in the current workflow. " + verificationCommandRecovery(flags.stage));
       }
       // Neither presence bypass nor autonomy supplies the person's recorded reply.
       requireProtectedResponse(pd, fields.Session, {
         kind: "verification-command",
-        targetDigest: protectedTargetDigest({ commandSha256: verificationCommand.sha256 }),
+        targetDigest: protectedTargetDigest({ commandSha256: asked }),
         choice: flags.details,
-      }, namedProtectedReply(pd, flags.stage, fields.Session, flags.message));
+      }, named);
       Object.assign(fields, protectedPersonsWords(pd, fields.Session));
+      // This copy keeps the person's Approve before its receipt (keepCommandApprovedHere): a list that cannot be
+      // written leaves no receipt, and the question and their reply stand for the same answer.
+      if (flags.details === "Approve") {
+        (require("./aidlc-construction-checkpoints.ts") as typeof import("./aidlc-construction-checkpoints.ts"))
+          .keepCommandApprovedHere(pd, verificationCommand.sha256);
+      }
       const emitted = flags.details === "Approve" ? "VERIFICATION_COMMAND_RECORDED" : "QUESTION_ANSWERED";
       if (flags.details === "Approve") emitAudit(pd, "VERIFICATION_COMMAND_RECORDED", { ...fields, ...personGitNameField(pd) });
       else emitAudit(pd, "QUESTION_ANSWERED", fields);
@@ -4210,9 +4265,7 @@ export function reviewVerdictStep(
   const oneOff = request.personAsked || request.recovery;
   if (flags.single === "true" || reviewClass === null) return null;
   if (unit !== undefined && context.autonomousCandidate && context.attempt.boltStarted) return null;
-  if (unit !== undefined && waveEligible(node) && getField(state, "Construction Iteration")?.trim() !== "unit-major") {
-    return null;
-  }
+  if (unit !== undefined && waveSettlesUnit(pd, state, node, unit, getField(state, "Scope") ?? "")) return null;
   if (reviewClass === "none" && !oneOff) return null;
   if (node.phase === "initialization") return null;
   const box = stageBox(state, flags.stage);

@@ -874,7 +874,8 @@ export interface UnitTurnedDownAskDirective extends AskDirectiveBase {
   choices: AskChoice[];
 }
 
-// The work selected was set up with a newer AI-DLC than this build reads, on an
+// The work selected was set up with a newer AI-DLC than this build reads, or the
+// project's AI-DLC files were set up by a newer release, on an
 // install that updates itself: update and carry on, or not now. Each choice is
 // one complete command; neither has an id on the record.
 export interface AiDlcUpdateAskDirective extends AskDirectiveBase {
@@ -2193,9 +2194,12 @@ export function withAgentNotes<T extends object>(
     notes.construction_policy_note = autonomyChoiceNote(boltInvocation);
   }
   if (d.kind === "run-stage") {
-    if ((d.construction_checkpoint as { command_authorized?: unknown } | undefined)?.command_authorized === false) {
+    const checkpoint = d.construction_checkpoint as { command_authorized?: unknown; verification_command?: unknown } | undefined;
+    if (checkpoint?.command_authorized === false) {
       const stateInvocation = invocation.replace(/aidlc-orchestrate\.ts$/, "aidlc-state.ts").replace(/ orchestrate$/, " state");
-      notes.gate_note = verificationCommandRecovery(typeof d.stage === "string" ? d.stage : undefined, logInvocation, stateInvocation);
+      // Unauthorized, a command the step names is approved on the record but not in this copy.
+      const elsewhere = typeof checkpoint.verification_command === "string" ? checkpoint.verification_command : undefined;
+      notes.gate_note = verificationCommandRecovery(typeof d.stage === "string" ? d.stage : undefined, logInvocation, stateInvocation, elsewhere);
     } else if (d.gate === GATE_UNRESOLVED) {
       notes.gate_note = unresolvedGateNote(invocation);
     } else if (typeof d.unit_record_step === "string") {

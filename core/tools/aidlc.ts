@@ -40,7 +40,7 @@ import {
   enclosingProjectDir,
   isCompiledExecutable,
   kiroTreeLayout,
-  packagedDistributionRoot,
+  packagedHarnessRoot,
   discoverableRuntimeHarness,
   keepRuntimeHarnessPin,
   pinRuntimeHarness,
@@ -953,6 +953,7 @@ export const ROUTES: readonly Route[] = [
       "set guard.reviewer-scope",
       "get",
       "list",
+      "kept",
     ],
     custom: "config",
     ...PUBLIC_ENGINE,
@@ -975,6 +976,8 @@ export const ROUTES: readonly Route[] = [
       "set guard.reviewer-scope": "config-change",
       get: "config-get",
       list: "config-list",
+      // A Unit's take and carry-on only (keptOnBuild in aidlc-unit.ts): what the chat kept for its next work, put on the build.
+      kept: "config-kept",
     },
     human: [
       { command: "config get <key>", summary: "print supported project configuration" },
@@ -1354,19 +1357,6 @@ function adapterFile(harness: AdapterHarness): string {
 function kasAdapter(action: Extract<Action, { type: "adapter" }>): boolean {
   if (action.harness === "kiro-ide") return true;
   return action.harness === "kiro" && kiroTreeLayout(dirname(dirname(action.path))) === "kas";
-}
-
-// The distribution name can come from project metadata and the harness
-// directory from the environment, so the packaged path counts only when each is
-// one directory inside the executable's runtime/ tree. Anything else resolves
-// to no file, which the callers report as not available.
-function packagedHarnessRoot(runtimeLeaf: string, harness?: AdapterHarness): string {
-  const runtimeDir = join(dirname(process.execPath), "runtime");
-  const distributionRoot = packagedDistributionRoot(runtimeLeaf, harness);
-  const harnessRoot = join(distributionRoot, runtimeLeaf);
-  return dirname(distributionRoot) === runtimeDir && dirname(harnessRoot) === distributionRoot
-    ? harnessRoot
-    : "";
 }
 
 function packagedHookPath(file: string, runtimeLeaf: string, harness?: AdapterHarness): string {
@@ -2121,7 +2111,7 @@ function handleWorkspace(argv: string[]): Action {
 
 function handleConfig(route: Route, argv: string[]): Action {
   const verb = argv[1];
-  if (verb === "get" || verb === "list") {
+  if (verb === "get" || verb === "list" || verb === "kept") {
     const target = route.targets?.[verb];
     if (target) return { type: "delegate", tool: TOOLS.utility, args: [target, ...argv.slice(2)] };
   }
