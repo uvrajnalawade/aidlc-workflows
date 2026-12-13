@@ -55,6 +55,7 @@ const EXPECTED: Record<
     claude: { model: string; effort: "medium" | null };
     codex: { model: string | null; effort: "medium" | null };
     cursor: { model: string | null };
+    antigravity: { model: null };
     kiro: { model: string | null };
     opencode: { model: string | null; variant: "medium" | null };
   }
@@ -63,6 +64,7 @@ const EXPECTED: Record<
     claude: { model: "inherit", effort: null },
     codex: { model: null, effort: null },
     cursor: { model: null },
+    antigravity: { model: null },
     kiro: { model: null },
     opencode: { model: null, variant: null },
   },
@@ -76,6 +78,7 @@ const EXPECTED: Record<
     // Cursor never pins a model either: model availability is Cursor-plan-
     // dependent (Free rejects every named id), so all tiers inherit.
     cursor: { model: null },
+    antigravity: { model: null },
     // Kiro never pins a model (#601): shipped IDs resolve only when that
     // model is enabled on the user's install, so every Kiro tier inherits
     // the session model.
@@ -86,6 +89,7 @@ const EXPECTED: Record<
     claude: { model: "inherit", effort: null },
     codex: { model: null, effort: null },
     cursor: { model: null },
+    antigravity: { model: null },
     kiro: { model: null },
     opencode: { model: null, variant: null },
   },

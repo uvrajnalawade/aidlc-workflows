@@ -1,0 +1,13 @@
+# AI-DLC engine internals (framework code and references; regenerate via packaging)
+.agents/aidlc-common/
+.agents/knowledge/
+.agents/scopes/
+.agents/sensors/
+.agents/tools/
+.agents/hooks/aidlc-*.ts
+.agents/hooks/review-freeze-command.ts
+.agents/hooks/runtime-integrity.ts
+.agents/hooks/system-install.ts
+
+# AI-DLC per-user workspace engine state (sessions, clone-id, active-memory, cursors)
+aidlc/.aidlc-engine/

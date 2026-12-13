@@ -1324,7 +1324,7 @@ function toolsDir(): string {
   return dispatcherDir();
 }
 
-type AdapterHarness = "codex" | "copilot" | "cursor" | "kiro" | "kiro-ide";
+type AdapterHarness = "codex" | "copilot" | "cursor" | "kiro" | "kiro-ide" | "antigravity";
 
 const ADAPTER_HARNESS_LEAF: Record<AdapterHarness, string> = {
   codex: ".codex",
@@ -1332,6 +1332,7 @@ const ADAPTER_HARNESS_LEAF: Record<AdapterHarness, string> = {
   cursor: ".cursor",
   kiro: ".kiro",
   "kiro-ide": ".kiro",
+  antigravity: ".agents",
 };
 
 function isAdapterHarness(value: string): value is AdapterHarness {
@@ -1342,6 +1343,7 @@ function adapterFile(harness: AdapterHarness): string {
   if (harness === "codex") return "aidlc-codex-adapter.ts";
   if (harness === "copilot") return "aidlc-copilot-adapter.ts";
   if (harness === "cursor") return "aidlc-cursor-adapter.ts";
+  if (harness === "antigravity") return "aidlc-antigravity-adapter.ts";
   return "aidlc-kiro-adapter.ts";
 }
 
@@ -1400,6 +1402,7 @@ export function resolveHookPath(
         ".kiro",
         ".codex",
         ".cursor",
+        ".agents",
       ].filter((value, index, values): value is string =>
         typeof value === "string" && value.length > 0 && values.indexOf(value) === index
       );
@@ -2213,8 +2216,13 @@ function handleRouteOnly(route: Route, argv: string[]): Action {
     // route (`aidlc engine hook cursor-adapter <target>`), and that wiring is
     // project-owned, so `aidlc update` alone cannot rewrite it. Resolve those
     // two shipped spellings to the adapter action they meant.
-    if (name === "cursor-adapter" || name === "copilot-adapter") {
-      const harness: AdapterHarness = name === "cursor-adapter" ? "cursor" : "copilot";
+    if (name === "cursor-adapter" || name === "copilot-adapter" || name === "antigravity-adapter") {
+      const harness: AdapterHarness =
+        name === "cursor-adapter"
+          ? "cursor"
+          : name === "antigravity-adapter"
+            ? "antigravity"
+            : "copilot";
       const target = argv[2];
       if (!target) return nounError("adapter", undefined);
       if (!isSafeName(target)) return nounError("adapter", target);
@@ -4308,12 +4316,14 @@ async function standAsideInMachineRoot(argv: readonly string[]): Promise<number>
   if (
     action?.type === "adapter" &&
     ((action.harness === "copilot" && action.target === "guard-tool-call") ||
-      (action.harness === "cursor" && action.target === "guards"))
+      (action.harness === "cursor" && action.target === "guards") ||
+      (action.harness === "antigravity" && action.target === "pre-tool-use"))
   ) {
     // Take the payload the host is still writing, so the answer does not meet
     // a closed pipe.
     await readStdin();
     if (action.harness === "cursor") text(1, `${JSON.stringify({ permission: "allow" })}\n`);
+    if (action.harness === "antigravity") text(1, `${JSON.stringify({ decision: "allow" })}\n`);
   }
   return 0;
 }

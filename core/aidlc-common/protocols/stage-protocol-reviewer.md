@@ -436,6 +436,12 @@ If `directive.reviewer` is present, invoke the reviewer as a sub-agent (spawn th
 
 ---
 
+### Antigravity
+
+If `directive.reviewer` is present, invoke the reviewer as a sub-agent (via `invoke_subagent` with `TypeName` set to the reviewer agent).
+
+---
+
 ### Cursor
 
 If `directive.reviewer` is present, invoke the reviewer as a sub-agent (via the `task` tool targeting the reviewer agent).

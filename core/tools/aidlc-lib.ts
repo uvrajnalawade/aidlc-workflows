@@ -901,6 +901,7 @@ const KNOWN_RULES_SUBDIR: Record<string, string> = {
   // *.ts as custom tools, so the engine cannot live there); no rename needed.
   ".aidlc": "rules",
   ".cursor": "rules",
+  ".agents": "rules",
 };
 
 /** One MIME type's text extractor, as configured in harness.json. */
@@ -4773,7 +4774,7 @@ export function aidlcRootIntegrations(dir: string): Array<{ path: string; policy
 // installed harness writes into, left out whole because none of them is
 // application code (a .gitignore edit that adds or drops files still moves the
 // fingerprint through those files); and AI-DLC's root settings files.
-const CODEKB_INSTALL_DIRS = ["aidlc", ".aidlc", ".claude", ".codex", ".cursor", ".kiro", ".opencode"];
+const CODEKB_INSTALL_DIRS = ["aidlc", ".aidlc", ".claude", ".codex", ".cursor", ".agents", ".kiro", ".opencode"];
 const CODEKB_INSTALL_ENTRY_DIRS = [".github/agents", ".github/hooks", ".github/skills", ".agents/skills"];
 export function codekbFingerprintExcludes(projectDir: string, sourceDir: string): string[] {
   if (sourceDir !== projectDir) return [];

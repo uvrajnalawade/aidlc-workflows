@@ -12,6 +12,7 @@ type ReviewerScopeRegistration =
   | "codex-hooks"
   | "copilot-hooks"
   | "cursor-hooks"
+  | "antigravity-hooks"
   | "kiro-agent-json"
   | "opencode-plugin"
   | "unsupported";
@@ -37,6 +38,7 @@ type HarnessCapabilities = {
     | "codex-engine"
     | "copilot-agents-md"
     | "cursor-rule"
+    | "antigravity-rule"
     | "kiro-resources"
     | "kiro-steering"
     | "opencode-instructions";
@@ -196,6 +198,27 @@ const HARNESS_CAPABILITIES = {
     ideAgentTools: false,
     reviewerScopeRegistration: "opencode-plugin",
   },
+  antigravity: {
+    harnessDir: ".agents",
+    onboarding: {
+      mode: "manifest",
+      fills: "onboarding.fills.ts",
+      dist: "AGENTS.md",
+      harnessDist: ".agents/rules/aidlc-onboarding.md",
+    },
+    rootFiles: [".gitattributes", ".gitignore", "AGENTS.md", "install.ts"],
+    skillsRoot: ".agents/skills",
+    plugin: {
+      kind: "store",
+      manifestDir: ".antigravity-plugin",
+      marketplaceDir: ".antigravity-plugin",
+      wiringFile: "hooks/hooks.json",
+    },
+    memoryInclude: "antigravity-rule",
+    kiroAgentJson: false,
+    ideAgentTools: false,
+    reviewerScopeRegistration: "antigravity-hooks",
+  },
 } as const satisfies Record<string, HarnessCapabilities>;
 
 export type ShippedHarnessName = keyof typeof HARNESS_CAPABILITIES;
@@ -294,9 +317,11 @@ function validateManifest(
         (file) => file.dst === "steering/aidlc-active-memory.md",
       ) ||
     (capabilities.memoryInclude === "claude-import") !==
-      manifest.harnessFiles.some((file) => file.dst === "rules/aidlc.md") ||
+      (manifest.harnessDir === ".claude" &&
+        manifest.harnessFiles.some((file) => file.dst === "rules/aidlc.md")) ||
     (capabilities.memoryInclude === "codex-engine") !==
-      (manifest.orchestratorSkillPath === ".agents/skills/aidlc/SKILL.md") ||
+      (manifest.harnessDir === ".codex" &&
+        manifest.orchestratorSkillPath === ".agents/skills/aidlc/SKILL.md") ||
     (capabilities.memoryInclude === "opencode-instructions") !==
       manifest.harnessFiles.some((file) => file.dst === "opencode.json") ||
     (capabilities.memoryInclude === "copilot-agents-md") !==
@@ -305,7 +330,10 @@ function validateManifest(
         manifest.harnessDir === ".aidlc" &&
         manifest.skipRunnerGen === true) ||
     (capabilities.memoryInclude === "cursor-rule") !==
-      manifest.harnessFiles.some((file) => file.dst === "rules/aidlc.mdc")
+      manifest.harnessFiles.some((file) => file.dst === "rules/aidlc.mdc") ||
+    (capabilities.memoryInclude === "antigravity-rule") !==
+      (manifest.harnessDir === ".agents" &&
+        manifest.harnessFiles.some((file) => file.dst === "rules/aidlc.md"))
   ) {
     fail(name, "memoryInclude does not agree with manifest-owned include surfaces");
   }

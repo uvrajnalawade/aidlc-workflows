@@ -251,7 +251,7 @@ export const EARLIER_ACTIVE_MEMORY_DIR = "aidlc/active-memory";
 
 // The file each harness's include is in, as AI-DLC ships it (opencode.json is
 // looked up as its integration target).
-const INCLUDE_FILES = [".claude/rules/aidlc.md", ".kiro/agents/aidlc.json", "AGENTS.md", ".cursor/rules/aidlc.mdc"];
+const INCLUDE_FILES = [".claude/rules/aidlc.md", ".kiro/agents/aidlc.json", "AGENTS.md", ".cursor/rules/aidlc.mdc", ".agents/rules/aidlc.md"];
 
 /** Each copy folder the project's installed includes name, by their text:
  *  this release's, an earlier release's, or both while one harness is

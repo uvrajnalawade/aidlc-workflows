@@ -123,11 +123,12 @@ export type ProviderKind = "current" | "amazon-bedrock" | "builtin" | "other";
 
 // Kiro CLI and Kiro IDE provide their own model access. AI-DLC has no provider
 // decision to ask, write, or check for them, even when a legacy answer exists.
-export type BedrockOrientedHarness = Exclude<ModelHarness, "kiro" | "kiro-ide">;
+export type BedrockOrientedHarness = Exclude<ModelHarness, "kiro" | "kiro-ide" | "antigravity">;
 
 const HARNESS_OWNED_MODEL_ACCESS: ReadonlySet<ModelHarness> = new Set<ModelHarness>([
   "kiro",
   "kiro-ide",
+  "antigravity",
 ]);
 
 export function harnessOwnsModelAccess(
@@ -601,7 +602,8 @@ export function readConfigDiagnosticRecords(harnessRoot: string): ConfigDiagnost
     distribution !== "cursor" &&
     distribution !== "kiro" &&
     distribution !== "kiro-ide" &&
-    distribution !== "opencode"
+    distribution !== "opencode" &&
+    distribution !== "antigravity"
   ) {
     throw new Error(`${path}: distribution must name a supported harness`);
   }
@@ -943,6 +945,11 @@ const HARNESS_CLI: Record<
     command: "cursor",
     required: false,
     install: "Install the Cursor CLI and ensure `cursor --version` works; IDE-only installs may omit it.",
+  },
+  antigravity: {
+    command: "agy",
+    required: false,
+    install: "Install the Antigravity CLI (`agy`) and ensure `agy --version` works; IDE-only installs may omit it.",
   },
   // The 2.x line is where the hooks, skills and workspace default agent this
   // distribution relies on shipped; the guide asks for 2.6 or later.
@@ -3056,6 +3063,9 @@ export function trustFilesForHarness(
       join(projectDir, harnessDir, "hooks.json"),
       join(projectDir, harnessDir, "cli.json"),
     );
+  }
+  if (harness === "antigravity") {
+    files.push(join(projectDir, harnessDir, "hooks.json"));
   }
   if (harness === "copilot") {
     files.push(join(projectDir, ".github", "hooks", "aidlc.json"), copilotConfigPath());

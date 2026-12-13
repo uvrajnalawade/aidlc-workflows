@@ -321,9 +321,10 @@ function projectTierFrontmatter(
       `${srcPath}: kiro projection requires exactly one disallowedTools: Task line.`,
     );
   }
-  if (harness === "kiro") {
-    // Kiro's native agent surface rejects unknown frontmatter keys: project the
-    // authored disallowedTools line out before the model-policy rewrite.
+  if (harness === "kiro" || harness === "antigravity") {
+    // Kiro's native agent surface rejects unknown frontmatter keys, and
+    // Antigravity declares an explicit positive `tools:` allowlist rather than
+    // `disallowedTools`, so project the authored disallowedTools line out.
     const newFm = fm
       .split(/\r?\n/)
       .filter((line) => !/^disallowedTools:/.test(line))
@@ -339,9 +340,17 @@ function projectTierFrontmatter(
     harness,
     TIER_CAP,
   );
-  return writeMarkdownAgentSurface(s, effective, {
+  let rendered = writeMarkdownAgentSurface(s, effective, {
     effortKey: harness === "opencode" ? "variant" : "effort",
   });
+  if (harness === "antigravity") {
+    rendered = rendered.replace(
+      /^---\r?\n([\s\S]*?)\r?\n---\r?\n/,
+      (_all, body: string) =>
+        `---\n${body}\nsubagent: true\nmainAgent: false\ntools: [read_file, edit_file, write_file, run_command, manage_task, search_web]\n---\n`,
+    );
+  }
+  return rendered;
 }
 
 // Project the `"model"` field of an authored Kiro agent .json from the tier
@@ -441,7 +450,7 @@ function transform(
     // (aidlc-includes.ts ACTIVE_MEMORY_DIR), the same path on every install.
     const posixPath = srcPath.split(sep).join("/");
     if (
-      (harness === "cursor" || harness === "opencode" || harness === "copilot") &&
+      (harness === "cursor" || harness === "opencode" || harness === "copilot" || harness === "antigravity") &&
       posixPath.includes("/agents/") &&
       posixPath.endsWith("-agent.md")
     ) {
@@ -1578,6 +1587,7 @@ function rewriteNativeInvocations(
     "codex-adapter": true,
     "cursor-adapter": true,
     "copilot-adapter": true,
+    "antigravity-adapter": true,
   };
   const projectPrefix = String.raw`(?:"?(?:\$\{?CLAUDE_PROJECT_DIR\}?/)?`;
   const suffix = `"?)`;
@@ -1586,7 +1596,7 @@ function rewriteNativeInvocations(
     "gi",
   );
   const hookPattern = new RegExp(
-    String.raw`\bbun\s+${projectPrefix}${harnessDir}/hooks/aidlc-([a-z0-9-]+)\.ts${suffix}`,
+    String.raw`\bbun\s+${projectPrefix}(?:${harnessDir}|\.)/hooks/aidlc-([a-z0-9-]+)\.ts${suffix}`,
     "gi",
   );
   const bareToolPattern = new RegExp(

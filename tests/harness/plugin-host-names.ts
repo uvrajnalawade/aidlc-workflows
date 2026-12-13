@@ -24,6 +24,7 @@ const HOST_NAMED_FILES = new Set([
   ".plugin/plugin.json",
   ".cursor-plugin/plugin.json",
   ".opencode-plugin/plugin.json",
+  ".antigravity-plugin/plugin.json",
   ".kiro/aidlc-plugins/test-pro/.kiro-plugin/plugin.json",
   ".kiro/hooks/aidlc-test-pro-compose.json",
 ]);

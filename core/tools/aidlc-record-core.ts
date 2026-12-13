@@ -1300,6 +1300,8 @@ function hostNamedChat(projectDir: string): string | null {
       return claudeNamedChat()?.session ?? null;
     case ".kiro":
       return validSessionId(process.env.KIRO_SESSION_ID);
+    case ".agents":
+      return validSessionId(process.env.ANTIGRAVITY_CONVERSATION_ID);
     default:
       return null;
   }
@@ -1310,7 +1312,7 @@ function hostNamedChat(projectDir: string): string | null {
 // the override its plugin hands each command. Cursor, Copilot and Kiro IDE
 // (Kiro CLI v3 runs its tree) find a command's chat only through the process
 // tree, which the chats of one window share.
-export const CHAT_NAMING_HOSTS: ReadonlySet<string> = new Set(["claude", "codex", "kiro", "opencode"]);
+export const CHAT_NAMING_HOSTS: ReadonlySet<string> = new Set(["claude", "codex", "kiro", "opencode", "antigravity"]);
 
 // Whether the host itself names the chat this command runs in (its own
 // variable in the agent's shell, or the id its plugin hands each command), not
